@@ -23,6 +23,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 import humanizer as hz
 from portal_gate import PortalGateMiddleware
+from portal_usage import UsageMiddleware
 
 try:  # local runs; on Vercel the variables come from Project Settings
     from dotenv import load_dotenv
@@ -36,6 +37,7 @@ DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.docu
 
 app = FastAPI(title="Humanizer", docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(PortalGateMiddleware)
+app.add_middleware(UsageMiddleware)  # usage analytics for the portal (fire-and-forget, never blocks a request)
 
 
 def gemini_key() -> str:
