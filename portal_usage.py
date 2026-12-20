@@ -40,6 +40,7 @@ import queue
 import re
 import threading
 import time
+import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from http.cookies import SimpleCookie
@@ -163,14 +164,19 @@ class _Sender:
             body = json.dumps({"agent": _env("AGENT_SLUG"), "events": events}, separators=(",", ":"), default=str)
             ts = str(int(time.time()))
             sig = _b64url(hmac.new(secret.encode(), f"{ts}.{body}".encode(), hashlib.sha256).digest())
-            req = urllib.request.Request(
-                _track_url(),
-                data=body.encode(),
-                method="POST",
-                headers={"Content-Type": "application/json", "x-np-signature": f"{ts}.{sig}", "User-Agent": "np-portal-usage/1"},
-            )
-            with urllib.request.urlopen(req, timeout=SEND_TIMEOUT) as resp:  # noqa: S310 - fixed portal URL
-                resp.read(200)
+            headers = {"Content-Type": "application/json", "x-np-signature": f"{ts}.{sig}", "User-Agent": "np-portal-usage/1"}
+            url = _track_url()
+            for _ in range(3):  # follow a domain redirect (e.g. old portal address) and keep it a signed POST
+                req = urllib.request.Request(url, data=body.encode(), method="POST", headers=headers)
+                try:
+                    with _OPENER.open(req, timeout=SEND_TIMEOUT) as resp:  # noqa: S310 - fixed portal URL
+                        resp.read(200)
+                    return
+                except urllib.error.HTTPError as exc:
+                    location = exc.headers.get("Location", "") if exc.code in (301, 302, 303, 307, 308) else ""
+                    if not location.startswith("https://"):
+                        return
+                    url = location if location.rstrip("/").endswith("/api/track") else location.rstrip("/") + "/api/track"
         except Exception:  # noqa: BLE001 - a lost event is fine; a crash is not
             pass
 
@@ -187,6 +193,14 @@ class _Sender:
         self.idle.wait(timeout)
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Don't let urllib turn our POST into a GET on redirect; _send follows it itself."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: D401
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
 _SENDER = _Sender()
 _RECENT: dict[tuple, float] = {}
 
