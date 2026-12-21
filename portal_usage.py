@@ -49,7 +49,7 @@ COOKIE_NAME = "np_portal_session"
 ALLOWED_DOMAIN = "neilpateldigital.in"
 DEFAULT_PORTAL_URL = "https://np-digital-ai-agent-portal.vercel.app"
 
-HEARTBEAT_SECONDS = 120          # at most one "still active" ping per person per 2 min
+HEARTBEAT_SECONDS = 60           # at most one "still active" ping per person per minute
 SEND_TIMEOUT = 4                 # seconds per HTTP call to the portal
 MAX_QUEUE = 500
 MAX_BATCH = 50
@@ -323,7 +323,9 @@ class UsageMiddleware:
                     record_request(scope.get("method", "GET"), path, cookie, status_box["status"],
                                    (time.perf_counter() - started) * 1000,
                                    email=known if isinstance(known, str) else None)
-                if _on_serverless() and scope.get("method", "GET") != "GET":
-                    flush(0.5)  # serverless may freeze right after the response; give the event a moment
+                if _on_serverless():
+                    # serverless may freeze right after the response: give a queued event a moment
+                    # (returns at once when nothing is queued, i.e. on most page loads)
+                    flush(0.5 if scope.get("method", "GET") != "GET" else 0.3)
             except Exception:  # noqa: BLE001
                 pass
